@@ -78,25 +78,27 @@ const dow=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).get
 const dlabel=s=>{const[y,m,d]=s.split('-');return DN[dow(s)]+' '+d+'/'+m};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const tot=o=>o.sola*P.sola+o.combo*P.combo,un=o=>o.sola+o.combo;
+const dm=o=>o.dom||0,cob=o=>tot(o)+dm(o);
+const domLine=o=>dm(o)?'<div class="mute" style="margin-bottom:6px">'+(o.pay==='efectivo'?'Cliente paga '+money(cob(o))+' (domicilio '+money(dm(o))+') · el domi te entrega '+money(tot(o)):'Cliente transfiere '+money(cob(o))+' · pagar al domi '+money(dm(o)))+'</div>':'';
 const fmt=t=>{const[h,m]=t.split(':').map(Number);return ((h%12)||12)+':'+pad(m)+(h<12?' am':' pm')};
 const items=o=>[o.combo?o.combo+' combo':'',o.sola?o.sola+' sola':''].filter(Boolean).join(' + ');
 let tab='pend',sel=today(),armed=null,draft=null,copied=false;
 
 function badge(o){
- if(o.pay==='efectivo'){const v=o.cashIn>tot(o)?' · vueltos '+money(o.cashIn-tot(o)):'';return '<span class="b cash">Efectivo'+v+'</span>'}
+ if(o.pay==='efectivo'){const v=o.cashIn>cob(o)?' · vueltos '+money(o.cashIn-cob(o)):'';return '<span class="b cash">Efectivo'+v+'</span>'}
  return o.paid?'<span class="b ok">Transferencia ✓</span>':'<span class="b warn">Transferencia por confirmar</span>'}
 function wa(o){let d=(o.phone||'').replace(/\D/g,'');if(!d)return '';if(d.length===10)d='57'+d;return '<a class="sm" target="_blank" rel="noopener" href="https://wa.me/'+d+'">Abrir chat</a>'}
 function card(o,sent){
  return '<div class="card"><div class="top"><div><span class="num">#'+o.n+'</span> <span class="name">'+esc(o.name)+'</span><div class="addr">'+esc(o.addr||'Sin dirección')+'</div></div><div class="tot">'+money(tot(o))+'</div></div>'
- +'<div class="items">'+items(o)+'</div><div>'+badge(o)+(o.time?' <span class="b warn">Para las '+fmt(o.time)+'</span>':'')+'</div>'+(o.note?'<div class="note">'+esc(o.note)+'</div>':'')
+ +'<div class="items">'+items(o)+'</div>'+domLine(o)+'<div>'+badge(o)+(o.time?' <span class="b warn">Para las '+fmt(o.time)+'</span>':'')+'</div>'+(o.note?'<div class="note">'+esc(o.note)+'</div>':'')
  +'<div class="row">'+(sent?'<button class="sm" data-a="undo" data-id="'+o.id+'">Devolver a pendientes</button>'
  :'<button class="send" data-a="send" data-id="'+o.id+'">Enviado ✓</button>'
  +(o.pay==='transferencia'&&!o.paid?'<button class="sm" data-a="paid" data-id="'+o.id+'">Ya llegó el pago</button>':'')
  +wa(o)+'<button class="sm" data-a="edit" data-id="'+o.id+'">Editar</button><button class="sm'+(armed===o.id?' arm':'')+'" data-a="del" data-id="'+o.id+'">'+(armed===o.id?'¿Seguro? Borrar':'Borrar')+'</button>')
  +'</div></div>'}
 
-function sums(l){const s={v:0,ef:0,tr:0,pe:0,u:0,sola:0,combo:0};
- l.forEach(o=>{const t=tot(o);s.v+=t;o.pay==='efectivo'?s.ef+=t:s.tr+=t;if(o.pay==='transferencia'&&!o.paid)s.pe+=t;s.u+=un(o);s.sola+=o.sola;s.combo+=o.combo});return s}
+function sums(l){const s={v:0,ef:0,tr:0,pe:0,u:0,sola:0,combo:0,dt:0,de:0};
+ l.forEach(o=>{const t=tot(o);s.v+=t;o.pay==='efectivo'?s.ef+=t:s.tr+=t;if(o.pay==='transferencia'){s.dt+=dm(o);if(!o.paid)s.pe+=cob(o)}else s.de+=dm(o);s.u+=un(o);s.sola+=o.sola;s.combo+=o.combo});return s}
 
 function vPend(){const l=orders.filter(o=>o.status==='pend').sort((a,b)=>a.created-b.created);
  if(!l.length)return '<div class="empty"><b>No hay pedidos pendientes</b>Cuando entre uno por WhatsApp, toca “Nuevo pedido”.</div>';
@@ -108,9 +110,9 @@ function vNoche(){
  const sent=orders.filter(o=>o.status==='sent'&&o.date===sel).sort((a,b)=>a.sentAt-b.sentAt),s=sums(sent);
  const pend=orders.filter(o=>o.status==='pend'&&o.date===sel),pv=pend.reduce((a,o)=>a+tot(o),0);
  let h='<select id="sel">'+ds.map(d=>'<option value="'+d+'"'+(d===sel?' selected':'')+'>'+(d===today()?'Hoy · ':'')+dlabel(d)+'</option>').join('')+'</select>';
- h+='<div class="grid"><div class="stat big"><span>Vendido (enviados)</span><b>'+money(s.v)+'</b></div>'
- +'<div class="stat"><span>Efectivo en mano</span><b>'+money(s.ef)+'</b></div><div class="stat"><span>Transferencias</span><b>'+money(s.tr)+'</b></div>'
- +'<div class="stat"><span>Pedidos</span><b>'+sent.length+'</b></div><div class="stat"><span>Hamburguesas</span><b>'+s.u+'</b></div></div>';
+ h+='<div class="grid"><div class="stat big"><span>Vendido (sin domicilios)</span><b>'+money(s.v)+'</b></div>'
+ +'<div class="stat"><span>Efectivo en mano</span><b>'+money(s.ef)+'</b></div><div class="stat"><span>Transferencias recibidas</span><b>'+money(s.tr+s.dt)+'</b></div>'
+ +'<div class="stat"><span>Pedidos</span><b>'+sent.length+'</b></div><div class="stat"><span>Hamburguesas</span><b>'+s.u+'</b></div>'+(s.dt||s.de?'<div class="stat"><span>Pagar al domi (transferencias)</span><b>'+money(s.dt)+'</b></div><div class="stat"><span>Domis cobrados en efectivo</span><b>'+money(s.de)+'</b></div>':'')+'</div>';
  if(s.pe)h+='<div class="alert">Hay '+money(s.pe)+' en transferencias sin confirmar. Revisa que el dinero sí llegó.</div>';
  if(pend.length)h+='<div class="alert">Quedan '+pend.length+' pendientes por '+money(pv)+' que aún no suman a las ventas.</div>';
  h+='<button class="sm" data-a="copy" style="width:100%;margin-bottom:6px">'+(copied?'¡Copiado!':'Copiar resumen del día')+'</button><h2>Pedidos enviados</h2>';
@@ -142,11 +144,12 @@ function render(){
  const se=$('#sel');if(se)se.onchange=()=>{sel=se.value;render()}}
 
 /* Sheet */
-const blank=()=>({name:'',addr:'',phone:'',sola:0,combo:1,pay:'efectivo',cashIn:0,paid:false,note:'',time:'',hm:false});
+const blank=()=>({name:'',addr:'',phone:'',sola:0,combo:1,pay:'efectivo',cashIn:0,paid:false,note:'',time:'',hm:false,dom:5000});
 function open(o){draft=o?{...o}:blank();
  $('#sh').innerHTML='<h3>'+(o?'Editar pedido':'Nuevo pedido')+'<button class="x" data-a="close" aria-label="Cerrar">✕</button></h3>'
  +'<input type="text" id="fn" placeholder="Nombre" autocomplete="off"><input type="text" id="fa" placeholder="Dirección" autocomplete="off"><input type="tel" id="fp" placeholder="WhatsApp del cliente (para abrir su chat)">'
  +['combo','sola'].map(k=>'<div class="prod"><div><b>La Master '+(k==='combo'?'combo':'sola')+'</b><span>'+(k==='combo'?'con gaseosa · ':'')+money(P[k])+'</span></div><div class="step"><button data-s="'+k+'" data-d="-1">−</button><output id="q'+k+'"></output><button class="p" data-s="'+k+'" data-d="1">+</button></div></div>').join('')
+ +'<div class="mute" style="margin:10px 0 6px">Domicilio (se lo queda el domiciliario)</div><div class="chips">'+[0,5000,6000,7000,8000,10000].map(v=>'<button data-dom="'+v+'">'+(v?money(v):'Sin domicilio')+'</button>').join('')+'</div><input type="tel" id="fd" inputmode="numeric" placeholder="Otro valor, ej. 9000"><div class="mute" id="cp" style="margin:0 0 8px"></div>'
  +'<div class="seg"><button data-p="efectivo" id="pe">Efectivo</button><button data-p="transferencia" id="pt">Transferencia</button></div>'
  +'<div id="cb"><div class="mute" style="margin-bottom:6px">¿Con cuánto paga?</div><div class="chips">'+[0,20000,50000,100000].map(v=>'<button data-c="'+v+'">'+(v?money(v):'Exacto')+'</button>').join('')+'</div><div id="vu" class="b cash"></div></div>'
  +'<div id="tb"><button class="tg" id="tp" data-a="tp"></button></div>'
@@ -154,15 +157,16 @@ function open(o){draft=o?{...o}:blank();
  +'<input type="text" id="fo" placeholder="Nota (opcional): sin cebolla, extra salsa…" style="margin-top:10px">'
  +'<div class="savebar"><div class="tot" id="tt"></div><button id="sv" data-a="save">Guardar pedido</button></div>';
  draft.hm=!!draft.time;$('#ft').value=draft.time||'';$('#fn').value=draft.name;$('#fa').value=draft.addr;$('#fp').value=draft.phone;$('#fo').value=draft.note;
- ['fn','fa','fp','fo','ft'].forEach(id=>{const f=()=>{draft.name=$('#fn').value;draft.addr=$('#fa').value;draft.phone=$('#fp').value;draft.note=$('#fo').value;draft.time=$('#ft').value;upd()};$('#'+id).oninput=f;$('#'+id).onchange=f});
+ ['fn','fa','fp','fo','ft','fd'].forEach(id=>{const f=()=>{draft.name=$('#fn').value;draft.addr=$('#fa').value;draft.phone=$('#fp').value;draft.note=$('#fo').value;draft.time=$('#ft').value;const x=$('#fd').value.replace(/\D/g,'');if(x!=='')draft.dom=+x;upd()};$('#'+id).oninput=f;$('#'+id).onchange=f});
  $('#ov').classList.add('on');upd();setTimeout(()=>{if(!o)$('#fn').focus()},50)}
 function upd(){const t=tot(draft);
+ document.querySelectorAll('[data-dom]').forEach(b=>b.classList.toggle('on',+b.dataset.dom===dm(draft)));$('#cp').textContent='Cliente paga '+money(cob(draft))+' (hamburguesas '+money(t)+' + domicilio '+money(dm(draft))+')';
  $('#ha').classList.toggle('on',!draft.hm);$('#hb').classList.toggle('on',!!draft.hm);$('#hw').style.display=draft.hm?'':'none';
  $('#qsola').textContent=draft.sola;$('#qcombo').textContent=draft.combo;$('#tt').textContent=money(t);
  $('#pe').classList.toggle('on',draft.pay==='efectivo');$('#pt').classList.toggle('on',draft.pay==='transferencia');
  $('#cb').style.display=draft.pay==='efectivo'?'':'none';$('#tb').style.display=draft.pay==='transferencia'?'':'none';
  document.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',+b.dataset.c===draft.cashIn));
- $('#vu').textContent=!draft.cashIn?'Sin vueltos':draft.cashIn>=t?'Vueltos: '+money(draft.cashIn-t):'Ese billete no alcanza';
+ $('#vu').textContent=!draft.cashIn?'Sin vueltos':draft.cashIn>=cob(draft)?'Vueltos: '+money(draft.cashIn-cob(draft)):'Ese billete no alcanza';
  const tp=$('#tp');tp.classList.toggle('on',draft.paid);tp.textContent=draft.paid?'✓ La transferencia ya llegó':'Marcar cuando llegue la transferencia';
  $('#sv').disabled=!(un(draft)>0&&draft.name.trim()&&(!draft.hm||draft.time))}
 function close(){$('#ov').classList.remove('on');draft=null}
@@ -174,6 +178,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.s){const k=t.dataset.s;draft[k]=Math.max(0,draft[k]+ +t.dataset.d);upd();return}
   if(t.dataset.p){draft.pay=t.dataset.p;upd();return}
   if(t.dataset.h){draft.hm=t.dataset.h==='time';upd();return}
+  if(t.dataset.dom!==undefined){draft.dom=+t.dataset.dom;$('#fd').value='';upd();return}
   if(t.dataset.c!==undefined){draft.cashIn=+t.dataset.c;upd();return}}
  const a=t.dataset.a;if(!a)return;const id=+t.dataset.id,o=orders.find(x=>x.id===id);
  if(a==='new')open();
@@ -182,7 +187,7 @@ document.addEventListener('click',e=>{
  else if(a==='save'){if(!(un(draft)>0&&draft.name.trim()))return;
   const d={...draft,name:draft.name.trim(),addr:draft.addr.trim(),note:draft.note.trim()};
   if(d.pay==='efectivo')d.paid=true;
-  d.time=d.hm?(d.time||''):'';delete d.hm;
+  d.time=d.hm?(d.time||''):'';delete d.hm;d.dom=dm(d);
   if(d.id){orders=orders.map(x=>x.id===d.id?d:x)}
   else{const td=today();d.id=Date.now();d.created=d.id;d.date=td;d.n=Math.max(0,...orders.filter(x=>x.date===td).map(x=>x.n))+1;d.status='pend';orders.push(d)}
   save();close();tab='pend';render()}
@@ -193,7 +198,7 @@ document.addEventListener('click',e=>{
  else if(a==='del'&&o){if(armed===id){orders=orders.filter(x=>x.id!==id);armed=null;save()}else armed=id;render()}
  else if(a==='copy'){
   const sent=orders.filter(x=>x.status==='sent'&&x.date===sel),s=sums(sent);
-  const txt='Burgery Go · '+dlabel(sel)+'\nPedidos enviados: '+sent.length+'\nHamburguesas: '+s.u+' ('+s.combo+' combo, '+s.sola+' solas)\nEfectivo: '+money(s.ef)+'\nTransferencias: '+money(s.tr)+'\nTOTAL: '+money(s.v);
+  const txt='Burgery Go · '+dlabel(sel)+'\nPedidos enviados: '+sent.length+'\nHamburguesas: '+s.u+' ('+s.combo+' combo, '+s.sola+' solas)\nEfectivo: '+money(s.ef)+'\nTransferencias recibidas: '+money(s.tr+s.dt)+'\nPagar al domiciliario (transferencias): '+money(s.dt)+'\nTOTAL VENDIDO (sin domicilios): '+money(s.v);
   const done=()=>{copied=true;render();setTimeout(()=>{copied=false;render()},1800)};
   try{navigator.clipboard.writeText(txt).then(done,()=>{})}catch(err){}}
 });
